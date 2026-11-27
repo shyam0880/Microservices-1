@@ -1,6 +1,6 @@
 # Microservices-1
 
-A simple microservices project built with Spring Boot. It has three services — **UserService**, **OrderService**, and an **ApiGateway** — where the gateway is the single entry point for all client requests.
+A simple microservices project built with Spring Boot. It has four services — **UserService**, **OrderService**, **PaymentService**, and an **ApiGateway** — where the gateway is the single entry point for all client requests.
 
 ---
 
@@ -8,9 +8,10 @@ A simple microservices project built with Spring Boot. It has three services —
 
 Instead of building one big application, this project splits responsibilities into smaller services:
 
-- **UserService** manages users (create, read, update, delete).
-- **OrderService** manages orders. Before creating an order, it checks with UserService whether the user actually exists.
-- **ApiGateway** sits in front of both services. The client talks only to the gateway — it routes the request to the right service internally.
+- **UserService** manages users (create, read, update, delete) and their balance.
+- **OrderService** manages orders. Before creating an order, it checks the user exists, then triggers a payment.
+- **PaymentService** handles payments. It deducts the amount from the user's balance and records the result.
+- **ApiGateway** sits in front of all services. The client talks only to the gateway — it routes the request to the right service internally.
 
 Each service has its own database tables but both UserService and OrderService connect to the same PostgreSQL database (`microservices`).
 
@@ -20,7 +21,7 @@ Each service has its own database tables but both UserService and OrderService c
 
 ### UserService
 - Runs on **port 8081**
-- Handles everything related to users
+- Handles everything related to users and their balance
 
 | Method | Endpoint | What it does |
 |--------|----------|--------------|
@@ -30,24 +31,44 @@ Each service has its own database tables but both UserService and OrderService c
 | POST | `/api/users` | Create a new user |
 | PUT | `/api/users/{id}` | Update a user |
 | DELETE | `/api/users/{id}` | Delete a user |
+| PATCH | `/api/users/{id}/deduct` | Deduct amount from balance (used by PaymentService) |
+| POST | `/api/users/{id}/balance/add` | Add amount to balance |
 
-**User fields:** `name`, `phoneNo`, `address`
+**User fields:** `name`, `phoneNo`, `address`, `balance`
 
 ---
 
 ### OrderService
 - Runs on **port 8082**
 - Handles everything related to orders
-- Calls UserService to validate the user before saving an order
+- Checks user exists via UserService, then triggers payment via PaymentService
+- Tracks order status: `PENDING` → `CONFIRMED` or `FAILED`
 
 | Method | Endpoint | What it does |
 |--------|----------|--------------|
 | GET | `/api/orders` | Get all orders |
 | GET | `/api/orders/{id}` | Get an order by ID |
+| GET | `/api/orders/users/{id}` | Get all orders for a user |
 | POST | `/api/orders` | Create a new order |
 | DELETE | `/api/orders/{id}` | Delete an order |
 
-**Order fields:** `userId`, `productName`, `quantity`, `totalPrice`
+**Order fields:** `userId`, `productName`, `quantity`, `amount`, `orderStatus`
+
+---
+
+### PaymentService
+- Runs on **port 8083**
+- Handles payment processing
+- Calls UserService to deduct the amount from the user's balance
+- Tracks payment status: `PENDING` → `SUCCESS` or `FAILED`
+
+| Method | Endpoint | What it does |
+|--------|----------|--------------|
+| POST | `/api/payments` | Process a payment |
+| GET | `/api/payments/{id}` | Get a payment by ID |
+| GET | `/api/payments/order/{orderId}` | Get all payments for an order |
+
+**Payment fields:** `orderId`, `amount`, `status`
 
 ---
 
@@ -60,6 +81,7 @@ Each service has its own database tables but both UserService and OrderService c
 |------|-----------|
 | `/api/users/**` | UserService on port 8081 |
 | `/api/orders/**` | OrderService on port 8082 |
+| `/api/payments/**` | PaymentService on port 8083 |
 
 So instead of calling `localhost:8081/api/users`, the client just calls `localhost:8080/api/users` and the gateway handles the rest.
 
@@ -74,35 +96,52 @@ So instead of calling `localhost:8081/api/users`, the client just calls `localho
     |
 [ ApiGateway :8080 ]
     |
-    |-- /api/users/** --> [ UserService :8081 ]
+    |-- /api/users/**    --> [ UserService :8081 ]
     |
-    |-- /api/orders/** --> [ OrderService :8082 ]
+    |-- /api/payments/** --> [ PaymentService :8083 ]
+    |
+    |-- /api/orders/**   --> [ OrderService :8082 ]
                                |
-                               | GET /api/users/{userId}/exists
+                               | 1. GET /api/users/{userId}/exists
+                               |         |
+                               |     [ UserService :8081 ]
+                               |         |-- EXISTS? NO --> 400 Bad Request
                                |
-                           [ UserService :8081 ]
+                               | 2. POST /api/payments
+                               |         |
+                               |     [ PaymentService :8083 ]
+                               |         |
+                               |         | PATCH /api/users/{userId}/deduct
+                               |         |         |
+                               |         |     [ UserService :8081 ]
+                               |         |         |-- balance OK? --> SUCCESS
+                               |         |         |-- balance low? --> FAILED
+                               |         |
+                               |     PaymentService returns SUCCESS or FAILED
                                |
-                               |-- User found?
-                                    |-- YES  --> Order gets saved
-                                    |-- NO   --> 400 Bad Request
-                                    |-- DOWN --> 503 Service Unavailable
+                               |-- Payment SUCCESS --> Order = CONFIRMED
+                               |-- Payment FAILED  --> Order = FAILED
+                               |-- Service DOWN    --> 503 Service Unavailable
 ```
 
 ---
 
 ## How the services talk to each other
 
-When you create an order, OrderService sends a request directly to UserService at:
-```
-GET http://localhost:8081/api/users/{userId}/exists
-```
-If the user doesn't exist, the order is rejected with a `400 Bad Request`. If UserService is down, you get a `503 Service Unavailable`.
+When you create an order, the flow is:
+
+1. OrderService calls UserService — `GET /api/users/{userId}/exists` — to confirm the user exists
+2. Order is saved as `PENDING`
+3. OrderService calls PaymentService — `POST /api/payments` — with the order ID, user ID, and amount
+4. PaymentService calls UserService — `PATCH /api/users/{userId}/deduct` — to deduct the balance
+5. PaymentService returns `SUCCESS` or `FAILED` based on whether the deduction went through
+6. OrderService updates the order to `CONFIRMED` or `FAILED`
 
 ---
 
 ## WebClient Setup (OrderService)
 
-OrderService uses Spring WebFlux's `WebClient` to make HTTP calls to UserService. Here's how it's wired up:
+OrderService uses Spring WebFlux's `WebClient` to call both UserService and PaymentService.
 
 **1. Dependency — `pom.xml`**
 ```xml
@@ -111,7 +150,6 @@ OrderService uses Spring WebFlux's `WebClient` to make HTTP calls to UserService
     <artifactId>spring-boot-starter-webflux</artifactId>
 </dependency>
 ```
-This brings in `WebClient`. Without this, the app won't even start.
 
 **2. Config — `WebConfig.java`**
 ```java
@@ -123,51 +161,124 @@ public class WebConfig {
     }
 }
 ```
-Registers a shared `WebClient.Builder` bean so it can be injected anywhere.
 
-**3. Base URL — `application.yaml`**
+**3. Base URLs — `application.yaml`**
+```yaml
+user-service:
+  base-url: http://localhost:8081
+
+payment-service:
+  base-url: http://localhost:8083
+```
+
+**4. UserServiceClient — checks user exists**
+```java
+public boolean userExists(Long userId) {
+    Boolean exists = webClient.get()
+            .uri("/api/users/{id}/exists", userId)
+            .retrieve()
+            .bodyToMono(Boolean.class)
+            .timeout(Duration.ofSeconds(5))
+            .block();
+    return Boolean.TRUE.equals(exists);
+}
+```
+
+**5. PaymentServiceClient — triggers payment**
+```java
+public boolean processPayment(Long orderId, Long userId, BigDecimal amount) {
+    PaymentRequest request = new PaymentRequest(orderId, userId, amount);
+    PaymentResponse response = webClient.post()
+            .uri("/api/payments")
+            .bodyValue(request)
+            .retrieve()
+            .bodyToMono(PaymentResponse.class)
+            .timeout(Duration.ofSeconds(5))
+            .block();
+    return response != null && "SUCCESS".equals(response.getStatus());
+}
+```
+If PaymentService is unreachable or slow, it returns `false` and the order is set to `FAILED`.
+
+**6. Used in — `OrderServiceImplementation.java`**
+```java
+public OrderResponse createOrder(OrderRequest requestOrder) {
+    if (!userServiceClient.userExists(requestOrder.getUserId())) {
+        throw new UserNotFoundException("User with id " + requestOrder.getUserId() + " does not exist");
+    }
+    Order order = mapToEntity(requestOrder);        // status = PENDING
+    Order savedOrder = orderRepository.save(order);
+
+    boolean paymentSuccess = paymentServiceClient.processPayment(
+            savedOrder.getId(), savedOrder.getUserId(), savedOrder.getAmount()
+    );
+    savedOrder.setOrderStatus(paymentSuccess ? OrderStatus.CONFIRMED : OrderStatus.FAILED);
+    return mapToResponse(orderRepository.save(savedOrder));
+}
+```
+
+---
+
+## Balance Deduction Flow (UserService)
+
+UserService now tracks a `balance` field on each user. PaymentService calls the deduct endpoint to reduce it.
+
+**New endpoints added:**
+
+`PATCH /api/users/{id}/deduct?amount=100` — deducts the amount if balance is sufficient, returns `true` or `false`
+
+`POST /api/users/{id}/balance/add` — adds balance, request body: `{ "amount": 500 }`
+
+**Deduction logic:**
+```java
+@Transactional
+public boolean deductBalanceIfSufficient(Long userId, BigDecimal amount) {
+    User user = getUserById(userId);
+    if (user.getBalance().compareTo(amount) >= 0) {
+        user.setBalance(user.getBalance().subtract(amount));
+        userRepository.save(user);
+        return true;
+    }
+    return false;  // insufficient balance
+}
+```
+Returns `false` instead of throwing — PaymentService treats `false` as a failed payment.
+
+**New user is created with `balance = 0`** — use the add-balance endpoint to top it up before placing orders.
+
+---
+
+## WebClient Setup (PaymentService)
+
+PaymentService uses `WebClient` to call UserService for balance deduction.
+
+**1. Dependency — `pom.xml`**
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-webflux</artifactId>
+</dependency>
+```
+
+**2. Base URL — `application.yaml`**
 ```yaml
 user-service:
   base-url: http://localhost:8081
 ```
-The URL is kept in config so you can change it without touching code.
 
-**4. Client — `UserServiceClient.java`**
+**3. UserServiceClient — deducts balance**
 ```java
-@Component
-public class UserServiceClient {
-
-    private final WebClient webClient;
-
-    public UserServiceClient(WebClient.Builder webClientBuilder,
-                             @Value("${user-service.base-url}") String userServiceBaseUrl) {
-        this.webClient = webClientBuilder.baseUrl(userServiceBaseUrl).build();
-    }
-
-    public boolean userExists(Long userId) {
-        Boolean exists = webClient.get()
-                .uri("/api/users/{id}/exists", userId)
-                .retrieve()
-                .bodyToMono(Boolean.class)
-                .timeout(Duration.ofSeconds(5))
-                .block();
-        return Boolean.TRUE.equals(exists);
-    }
+public boolean deductBalance(Long userId, BigDecimal amount) {
+    Boolean success = webClient.patch()
+            .uri("/api/users/{id}/deduct?amount={amount}", userId, amount)
+            .retrieve()
+            .bodyToMono(Boolean.class)
+            .timeout(Duration.ofSeconds(5))
+            .block();
+    return Boolean.TRUE.equals(success);
 }
 ```
-- Injects the builder and sets the base URL once at construction time.
-- `.timeout(5s)` — if UserService doesn't respond in 5 seconds, it throws `UserServiceUnavailableException`.
-- `.block()` — makes the async call synchronous since OrderService doesn't use reactive programming end-to-end.
-
-**5. Used in — `OrderServiceImplementation.java`**
-```java
-public OrderResponse createOrder(Order order) {
-    if (!userServiceClient.userExists(order.getUserId())) {
-        throw new UserNotFoundException("User with id " + order.getUserId() + " does not exist");
-    }
-    // save and return order
-}
-```
+If UserService is unreachable, throws `UserServiceUnavailableException` → payment stays `FAILED`.
 
 ---
 
@@ -321,7 +432,7 @@ public class FallbackController {
 ## Tech Stack
 
 - Java 21
-- Spring Boot 4.1.2
+- Spring Boot 4.1.2 / 4.2.0
 - Spring Cloud 2025.1.4
 - Spring Data JPA
 - Spring Cloud Gateway (WebFlux)
@@ -343,17 +454,25 @@ public class FallbackController {
    password: Hello@123
    ```
 
-3. Start all three services (order matters):
+3. Start all four services (order matters):
    ```bash
    cd UserService && ./mvnw spring-boot:run
+   cd PaymentService && ./mvnw spring-boot:run
    cd OrderService && ./mvnw spring-boot:run
    cd ApiGateway && ./mvnw spring-boot:run
    ```
 
 4. All requests go through the gateway on port 8080:
    ```
-   GET  http://localhost:8080/api/users
-   POST http://localhost:8080/api/orders
+   GET   http://localhost:8080/api/users
+   POST  http://localhost:8080/api/orders
+   POST  http://localhost:8080/api/payments
+   ```
+
+5. Before placing an order, add balance to the user:
+   ```
+   POST http://localhost:8080/api/users/{id}/balance/add
+   Body: { "amount": 1000 }
    ```
 
 ---
@@ -373,8 +492,9 @@ Both services return a consistent error response:
 
 | Scenario | HTTP Status |
 |----------|-------------|
-| User or order not found | 404 |
+| User, order, or payment not found | 404 |
 | Creating order with invalid userId | 400 |
+| Insufficient balance | payment status = FAILED, order status = FAILED |
 | UserService is down | 503 |
 | UserService returned an error | 502 |
 | Anything unexpected | 500 |
@@ -388,3 +508,4 @@ Both services return a consistent error response:
 | 1 | UserService, OrderService, WebClient call, error handling | [view](https://github.com/shyam0880/Microservices-1/tree/step-1-user-order-communication) | [first commit to step 1](https://github.com/shyam0880/Microservices-1/compare/6dff029...step-1-user-order-communication) |
 | 2 | API Gateway — routes all client traffic to the right service | [view](https://github.com/shyam0880/Microservices-1/tree/step-2-api-gateway) | [step 1 to step 2](https://github.com/shyam0880/Microservices-1/compare/step-1-user-order-communication...step-2-api-gateway) |
 | 3 | Resilience4j — circuit breaker, time limiter, and fallback responses in the gateway | [view](https://github.com/shyam0880/Microservices-1/tree/step-3-gateway-resilience) | [step 2 to step 3](https://github.com/shyam0880/Microservices-1/compare/step-2-api-gateway...step-3-gateway-resilience) |
+| 4 | PaymentService, balance deduction on UserService, order-payment-user integration | [view](https://github.com/shyam0880/Microservices-1/tree/step-4-payment-service) | [step 3 to step 4](https://github.com/shyam0880/Microservices-1/compare/step-3-gateway-resilience...step-4-payment-service) |
