@@ -1,12 +1,15 @@
 package com.shyam0880.UserService.serviceImplementation;
 
+import com.shyam0880.UserService.dto.UserRequestDto;
 import com.shyam0880.UserService.dto.UserResponse;
 import com.shyam0880.UserService.entity.User;
 import com.shyam0880.UserService.exception.ResourceNotFoundException;
 import com.shyam0880.UserService.repository.UserRepository;
 import com.shyam0880.UserService.service.UserService;
+import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
@@ -18,15 +21,15 @@ public class UserServiceImplementation implements UserService {
         this.userRepository = userRepository;
     }
 
-    public User createUser(User user){
-        return userRepository.save(user);
+    public User createUser(UserRequestDto requestDto) {
+        return userRepository.save(mapToEntity(requestDto));
     }
 
-    public List<User> getAllUser(){
+    public List<User> getAllUser() {
         return userRepository.findAll();
     }
 
-    public User getUserById(Long userId){
+    public User getUserById(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User with id " + userId + " not found"));
     }
@@ -35,7 +38,7 @@ public class UserServiceImplementation implements UserService {
         return userRepository.existsById(id);
     }
 
-    public User updateUser(Long id, User updatedUser) {
+    public User updateUser(Long id, UserRequestDto updatedUser) {
         return userRepository.findById(id)
                 .map(existingUser -> {
                     existingUser.setName(updatedUser.getName());
@@ -61,7 +64,41 @@ public class UserServiceImplementation implements UserService {
                 user.getUserId(),
                 user.getName(),
                 user.getPhoneNo(),
-                user.getAddress()
+                user.getAddress(),
+                user.getBalance()
         );
+    }
+
+    private User mapToEntity(UserRequestDto requestDto) {
+        if (requestDto == null) {
+            return null;
+        }
+        User user = new User();
+        user.setName(requestDto.getName());
+        user.setPhoneNo(requestDto.getPhoneNo());
+        user.setAddress(requestDto.getAddress());
+        user.setBalance(BigDecimal.ZERO);
+        return user;
+    }
+
+    @Transactional
+    public boolean deductBalanceIfSufficient(Long userId, BigDecimal amount) {
+        User user = getUserById(userId);
+        if (user.getBalance().compareTo(amount) >= 0) {
+            user.setBalance(user.getBalance().subtract(amount));
+            userRepository.save(user);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public User addToBalance(Long userId, BigDecimal amount) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+        User user = getUserById(userId);
+        user.setBalance(user.getBalance().add(amount));
+        return userRepository.save(user);
     }
 }

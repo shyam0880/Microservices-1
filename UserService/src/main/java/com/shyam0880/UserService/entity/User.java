@@ -2,6 +2,8 @@ package com.shyam0880.UserService.entity;
 
 import jakarta.persistence.*;
 
+import java.math.BigDecimal;
+
 @Table(name = "users")
 @Entity
 public class User {
@@ -15,45 +17,31 @@ public class User {
 
     private String address;
 
+    private BigDecimal balance;
+
     public User() {
     }
 
-    public User(Long userId, String name, String phoneNo, String address) {
+    public User(Long userId, String name, String phoneNo, String address, BigDecimal balance) {
         this.userId = userId;
         this.name = name;
         this.phoneNo = phoneNo;
         this.address = address;
+        this.balance = balance;
     }
 
-    public Long getUserId() {
-        return userId;
-    }
+    public Long getUserId() { return userId; }
+    public void setUserId(Long userId) { this.userId = userId; }
 
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
 
-    public String getName() {
-        return name;
-    }
+    public String getPhoneNo() { return phoneNo; }
+    public void setPhoneNo(String phoneNo) { this.phoneNo = phoneNo; }
 
-    public void setName(String name) {
-        this.name = name;
-    }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
 
-    public String getPhoneNo() {
-        return phoneNo;
-    }
-
-    public void setPhoneNo(String phoneNo) {
-        this.phoneNo = phoneNo;
-    }
-
-    public String getAddress() {
-        return address;
-    }
-
-    public void setAddress(String address) {
-        this.address = address;
-    }
+    public BigDecimal getBalance() { return balance; }
+    public void setBalance(BigDecimal balance) { this.balance = balance; }
 }
