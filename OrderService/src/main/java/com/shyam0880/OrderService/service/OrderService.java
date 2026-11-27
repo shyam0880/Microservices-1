@@ -1,7 +1,7 @@
 package com.shyam0880.OrderService.service;
 
+import com.shyam0880.OrderService.dto.OrderRequest;
 import com.shyam0880.OrderService.dto.OrderResponse;
-import com.shyam0880.OrderService.entity.Order;
 
 import java.util.List;
 
@@ -11,7 +11,9 @@ public interface OrderService {
 
     OrderResponse getOrderById(Long id);
 
-    OrderResponse createOrder(Order order);
+    List<OrderResponse> getOrderByUserId(Long userId);
+
+    OrderResponse createOrder(OrderRequest order);
 
     void deleteOrder(Long id);
 }

@@ -1,7 +1,9 @@
 package com.shyam0880.OrderService.entity;
 
+import com.shyam0880.OrderService.enums.OrderStatus;
 import jakarta.persistence.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -18,72 +20,48 @@ public class Order {
 
     private Integer quantity;
 
-    private Double totalPrice;
+    private BigDecimal amount;
+
+    @Enumerated(EnumType.STRING)
+    private OrderStatus orderStatus;
 
     private LocalDateTime orderDate;
 
     @PrePersist
-    void doActivity(){
+    void doActivity() {
         this.orderDate = LocalDateTime.now();
     }
 
-    public Order() {
-    }
+    public Order() {}
 
-    public Order(Long id, Long userId, String productName, Integer quantity, Double totalPrice, LocalDateTime orderDate) {
+    public Order(Long id, Long userId, String productName, Integer quantity, BigDecimal amount, OrderStatus orderStatus, LocalDateTime orderDate) {
         this.id = id;
         this.userId = userId;
         this.productName = productName;
         this.quantity = quantity;
-        this.totalPrice = totalPrice;
+        this.amount = amount;
+        this.orderStatus = orderStatus;
         this.orderDate = orderDate;
     }
 
-    public Long getId() {
-        return id;
-    }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public Long getUserId() { return userId; }
+    public void setUserId(Long userId) { this.userId = userId; }
 
-    public Long getUserId() {
-        return userId;
-    }
+    public String getProductName() { return productName; }
+    public void setProductName(String productName) { this.productName = productName; }
 
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
+    public Integer getQuantity() { return quantity; }
+    public void setQuantity(Integer quantity) { this.quantity = quantity; }
 
-    public String getProductName() {
-        return productName;
-    }
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
 
-    public void setProductName(String productName) {
-        this.productName = productName;
-    }
+    public OrderStatus getOrderStatus() { return orderStatus; }
+    public void setOrderStatus(OrderStatus orderStatus) { this.orderStatus = orderStatus; }
 
-    public Integer getQuantity() {
-        return quantity;
-    }
-
-    public void setQuantity(Integer quantity) {
-        this.quantity = quantity;
-    }
-
-    public Double getTotalPrice() {
-        return totalPrice;
-    }
-
-    public void setTotalPrice(Double totalPrice) {
-        this.totalPrice = totalPrice;
-    }
-
-    public LocalDateTime getOrderDate() {
-        return orderDate;
-    }
-
-    public void setOrderDate(LocalDateTime orderDate) {
-        this.orderDate = orderDate;
-    }
+    public LocalDateTime getOrderDate() { return orderDate; }
+    public void setOrderDate(LocalDateTime orderDate) { this.orderDate = orderDate; }
 }

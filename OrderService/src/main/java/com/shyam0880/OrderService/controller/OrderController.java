@@ -1,7 +1,7 @@
 package com.shyam0880.OrderService.controller;
 
+import com.shyam0880.OrderService.dto.OrderRequest;
 import com.shyam0880.OrderService.dto.OrderResponse;
-import com.shyam0880.OrderService.entity.Order;
 import com.shyam0880.OrderService.service.OrderService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,8 +31,14 @@ public class OrderController {
         return ResponseEntity.status(HttpStatus.OK).body(order);
     }
 
+    @GetMapping("/users/{id}")
+    public ResponseEntity<List<OrderResponse>> getOrderByUserId(@PathVariable Long id) {
+        List<OrderResponse> orderList = orderService.getOrderByUserId(id);
+        return ResponseEntity.status(HttpStatus.OK).body(orderList);
+    }
+
     @PostMapping
-    public ResponseEntity<OrderResponse> createOrder(@RequestBody Order order) {
+    public ResponseEntity<OrderResponse> createOrder(@RequestBody OrderRequest order) {
         OrderResponse savedOrder = orderService.createOrder(order);
         return ResponseEntity.status(HttpStatus.CREATED).body(savedOrder);
     }
