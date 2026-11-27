@@ -32,6 +32,13 @@ public class FallbackController {
                 exchange);
     }
 
+    @RequestMapping("/payment-service")
+    public ResponseEntity<ErrorResponse> paymentServiceFallback(ServerWebExchange exchange) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE,
+                "Payment Service is currently unavailable. Please try again later.",
+                exchange);
+    }
+
     @RequestMapping("/service-not-found")
     public ResponseEntity<ErrorResponse> serviceNotFoundFallback(ServerWebExchange exchange) {
         return build(HttpStatus.NOT_FOUND,
