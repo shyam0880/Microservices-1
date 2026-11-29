@@ -9,15 +9,17 @@ public class PaymentResponse {
 
     private Long id;
     private Long orderId;
+    private Long userId;
     private BigDecimal amount;
     private PaymentStatus status;
     private LocalDateTime createdAt;
 
     public PaymentResponse() {}
 
-    public PaymentResponse(Long id, Long orderId, BigDecimal amount, PaymentStatus status, LocalDateTime createdAt) {
+    public PaymentResponse(Long id, Long orderId, Long userId, BigDecimal amount, PaymentStatus status, LocalDateTime createdAt) {
         this.id = id;
         this.orderId = orderId;
+        this.userId = userId;
         this.amount = amount;
         this.status = status;
         this.createdAt = createdAt;
@@ -28,6 +30,9 @@ public class PaymentResponse {
 
     public Long getOrderId() { return orderId; }
     public void setOrderId(Long orderId) { this.orderId = orderId; }
+
+    public Long getUserId() { return userId; }
+    public void setUserId(Long userId) { this.userId = userId; }
 
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }

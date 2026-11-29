@@ -25,6 +25,7 @@ public class PaymentServiceImplementation implements PaymentService {
     public PaymentResponse processPayment(PaymentRequest request) {
         Payment payment = new Payment();
         payment.setOrderId(request.getOrderId());
+        payment.setUserId(request.getUserId());
         payment.setAmount(request.getAmount());
         payment.setPaymentStatus(PaymentStatus.PENDING);
         payment = paymentRepository.save(payment);
@@ -55,6 +56,7 @@ public class PaymentServiceImplementation implements PaymentService {
         return new PaymentResponse(
                 payment.getId(),
                 payment.getOrderId(),
+                payment.getUserId(),
                 payment.getAmount(),
                 payment.getPaymentStatus(),
                 payment.getCreatedAt()

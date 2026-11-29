@@ -84,8 +84,9 @@ public class UserServiceImplementation implements UserService {
     @Transactional
     public boolean deductBalanceIfSufficient(Long userId, BigDecimal amount) {
         User user = getUserById(userId);
-        if (user.getBalance().compareTo(amount) >= 0) {
-            user.setBalance(user.getBalance().subtract(amount));
+        BigDecimal currentBalance = user.getBalance() != null ? user.getBalance() : BigDecimal.ZERO;
+        if (currentBalance.compareTo(amount) >= 0) {
+            user.setBalance(currentBalance.subtract(amount));
             userRepository.save(user);
             return true;
         }

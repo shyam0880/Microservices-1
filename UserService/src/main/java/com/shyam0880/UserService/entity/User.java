@@ -17,6 +17,7 @@ public class User {
 
     private String address;
 
+    @Column(columnDefinition = "NUMERIC DEFAULT 0")
     private BigDecimal balance;
 
     public User() {

@@ -18,6 +18,8 @@ public class Payment {
 
     private Long orderId;
 
+    private Long userId;
+
     @Enumerated(EnumType.STRING)
     private PaymentStatus paymentStatus;
 
@@ -30,10 +32,11 @@ public class Payment {
 
     public Payment() {}
 
-    public Payment(Long id, BigDecimal amount, Long orderId, PaymentStatus paymentStatus, LocalDateTime createdAt) {
+    public Payment(Long id, BigDecimal amount, Long orderId, Long userId, PaymentStatus paymentStatus, LocalDateTime createdAt) {
         this.id = id;
         this.amount = amount;
         this.orderId = orderId;
+        this.userId = userId;
         this.paymentStatus = paymentStatus;
         this.createdAt = createdAt;
     }
@@ -46,6 +49,9 @@ public class Payment {
 
     public Long getOrderId() { return orderId; }
     public void setOrderId(Long orderId) { this.orderId = orderId; }
+
+    public Long getUserId() { return userId; }
+    public void setUserId(Long userId) { this.userId = userId; }
 
     public PaymentStatus getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }
