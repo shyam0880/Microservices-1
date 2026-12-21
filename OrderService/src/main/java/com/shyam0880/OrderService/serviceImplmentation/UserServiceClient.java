@@ -3,44 +3,39 @@ package com.shyam0880.OrderService.serviceImplmentation;
 import com.shyam0880.OrderService.exception.UserServiceErrorException;
 import com.shyam0880.OrderService.exception.UserServiceUnavailableException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientRequestException;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
-
-import java.time.Duration;
-import java.util.concurrent.TimeoutException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 
 @Component
 public class UserServiceClient {
 
-    private final WebClient webClient;
+    private final RestClient restClient;
 
-    public UserServiceClient(WebClient.Builder webClientBuilder,
+    public UserServiceClient(RestClient.Builder restClientBuilder,
                              @Value("${user-service.base-url}") String userServiceBaseUrl) {
-        this.webClient = webClientBuilder.baseUrl(userServiceBaseUrl).build();
+        this.restClient = restClientBuilder.baseUrl(userServiceBaseUrl).build();
     }
 
     public boolean userExists(Long userId) {
         try {
-            Boolean exists = webClient.get()
+            Boolean exists = restClient.get()
                     .uri("/api/users/{id}/exists", userId)
                     .retrieve()
-                    .bodyToMono(Boolean.class)
-                    .timeout(Duration.ofSeconds(5))
-                    .block();
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                        throw new UserServiceErrorException("User Service returned a client error: " + res.getStatusCode());
+                    })
+                    .onStatus(HttpStatusCode::is5xxServerError, (req, res) -> {
+                        throw new UserServiceErrorException("User Service returned a server error: " + res.getStatusCode());
+                    })
+                    .body(Boolean.class);
             return Boolean.TRUE.equals(exists);
-        } catch (WebClientResponseException e) {
-            // User Service replied with 4xx/5xx
-            throw new UserServiceErrorException("User Service returned an error: " + e.getMessage());
-        } catch (WebClientRequestException e) {
-            // connection refused, host unreachable, etc.
+        } catch (ResourceAccessException e) {
             throw new UserServiceUnavailableException("User Service is unavailable: " + e.getMessage());
+        } catch (UserServiceErrorException | UserServiceUnavailableException e) {
+            throw e;
         } catch (Exception e) {
-            // reactor timeout is wrapped by block() with TimeoutException as the cause
-            if (e.getCause() instanceof TimeoutException) {
-                throw new UserServiceUnavailableException("User Service timed out: " + e.getMessage());
-            }
             throw new UserServiceErrorException("User Service encountered an error: " + e.getMessage());
         }
     }

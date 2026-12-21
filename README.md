@@ -139,7 +139,108 @@ When you create an order, the flow is:
 
 ---
 
-## WebClient Setup (OrderService)
+## RestClient Setup (OrderService & PaymentService)
+
+Both OrderService and PaymentService previously used `WebClient` (Spring WebFlux) for inter-service HTTP calls. This step migrates them to `RestClient` — Spring's modern synchronous HTTP client introduced in Spring 6.1, built into `spring-boot-starter-web` with no extra dependency needed.
+
+**Why RestClient over WebClient here?**
+
+Neither OrderService nor PaymentService uses reactive programming end-to-end. Using `WebClient` with `.block()` to make it synchronous was unnecessary complexity. `RestClient` gives the same fluent API with cleaner synchronous code and no reactor overhead.
+
+| | RestTemplate | WebClient | RestClient |
+|---|---|---|---|
+| Introduced | Spring 3 | Spring 5 (WebFlux) | Spring 6.1 |
+| Style | Synchronous | Reactive (async) | Synchronous |
+| API style | Verbose, method-based | Fluent, builder-based | Fluent, builder-based |
+| Dependency | `spring-web` | `spring-webflux` | `spring-web` |
+| Status | Maintenance mode | Active | Active (recommended) |
+| Best for | Legacy code | Reactive/non-blocking apps | New synchronous apps |
+
+**1. No new dependency needed**
+
+`RestClient` is part of `spring-boot-starter-web` — already present. `spring-boot-starter-webflux` was removed from both services since nothing else used it.
+
+**2. Config — `WebConfig.java`**
+```java
+@Configuration
+public class WebConfig {
+    @Bean
+    public RestClient.Builder restClientBuilder() {
+        return RestClient.builder();
+    }
+}
+```
+Same pattern as before — registers a shared builder bean. The only change is `RestClient.Builder` instead of `WebClient.Builder`.
+
+**3. Base URL — `application.yaml`** (unchanged)
+```yaml
+user-service:
+  base-url: http://localhost:8081
+
+payment-service:
+  base-url: http://localhost:8083
+```
+
+**4. UserServiceClient (OrderService) — checks user exists**
+```java
+@Component
+public class UserServiceClient {
+
+    private final RestClient restClient;
+
+    public UserServiceClient(RestClient.Builder restClientBuilder,
+                             @Value("${user-service.base-url}") String userServiceBaseUrl) {
+        this.restClient = restClientBuilder.baseUrl(userServiceBaseUrl).build();
+    }
+
+    public boolean userExists(Long userId) {
+        Boolean exists = restClient.get()
+                .uri("/api/users/{id}/exists", userId)
+                .retrieve()
+                .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    throw new UserServiceErrorException("User Service returned a client error: " + res.getStatusCode());
+                })
+                .onStatus(HttpStatusCode::is5xxServerError, (req, res) -> {
+                    throw new UserServiceErrorException("User Service returned a server error: " + res.getStatusCode());
+                })
+                .body(Boolean.class);
+        return Boolean.TRUE.equals(exists);
+    }
+}
+```
+- No `.block()` needed — `RestClient` is synchronous by design.
+- `.onStatus()` replaces the manual exception catching for HTTP error codes.
+- `ResourceAccessException` is thrown automatically by `RestClient` on connection failures (replaces `WebClientRequestException`).
+
+**5. PaymentServiceClient (OrderService) — triggers payment**
+```java
+public boolean processPayment(Long orderId, Long userId, BigDecimal amount) {
+    PaymentRequest request = new PaymentRequest(orderId, userId, amount);
+    PaymentResponse response = restClient.post()
+            .uri("/api/payments")
+            .body(request)
+            .retrieve()
+            .body(PaymentResponse.class);
+    return response != null && "SUCCESS".equals(response.getStatus());
+}
+```
+
+**6. UserServiceClient (PaymentService) — deducts balance**
+```java
+public boolean deductBalance(Long userId, BigDecimal amount) {
+    Boolean success = restClient.patch()
+            .uri("/api/users/{id}/deduct?amount={amount}", userId, amount)
+            .retrieve()
+            .body(Boolean.class);
+    return Boolean.TRUE.equals(success);
+}
+```
+
+---
+
+## WebClient Setup (OrderService & PaymentService)
+
+> This was the original approach used in steps 1–4, before migrating to RestClient in step 5.
 
 OrderService uses Spring WebFlux's `WebClient` to call both UserService and PaymentService.
 
@@ -245,40 +346,6 @@ public boolean deductBalanceIfSufficient(Long userId, BigDecimal amount) {
 Returns `false` instead of throwing — PaymentService treats `false` as a failed payment.
 
 **New user is created with `balance = 0`** — use the add-balance endpoint to top it up before placing orders.
-
----
-
-## WebClient Setup (PaymentService)
-
-PaymentService uses `WebClient` to call UserService for balance deduction.
-
-**1. Dependency — `pom.xml`**
-```xml
-<dependency>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-webflux</artifactId>
-</dependency>
-```
-
-**2. Base URL — `application.yaml`**
-```yaml
-user-service:
-  base-url: http://localhost:8081
-```
-
-**3. UserServiceClient — deducts balance**
-```java
-public boolean deductBalance(Long userId, BigDecimal amount) {
-    Boolean success = webClient.patch()
-            .uri("/api/users/{id}/deduct?amount={amount}", userId, amount)
-            .retrieve()
-            .bodyToMono(Boolean.class)
-            .timeout(Duration.ofSeconds(5))
-            .block();
-    return Boolean.TRUE.equals(success);
-}
-```
-If UserService is unreachable, throws `UserServiceUnavailableException` → payment stays `FAILED`.
 
 ---
 
@@ -437,7 +504,7 @@ public class FallbackController {
 - Spring Data JPA
 - Spring Cloud Gateway (WebFlux)
 - Resilience4j (Circuit Breaker + Time Limiter)
-- Spring WebFlux (`WebClient` for inter-service calls)
+- Spring RestClient (inter-service HTTP calls)
 - PostgreSQL
 
 ---
@@ -509,3 +576,4 @@ Both services return a consistent error response:
 | 2 | API Gateway — routes all client traffic to the right service | [view](https://github.com/shyam0880/Microservices-1/tree/step-2-api-gateway) | [step 1 to step 2](https://github.com/shyam0880/Microservices-1/compare/step-1-user-order-communication...step-2-api-gateway) |
 | 3 | Resilience4j — circuit breaker, time limiter, and fallback responses in the gateway | [view](https://github.com/shyam0880/Microservices-1/tree/step-3-gateway-resilience) | [step 2 to step 3](https://github.com/shyam0880/Microservices-1/compare/step-2-api-gateway...step-3-gateway-resilience) |
 | 4 | PaymentService, balance deduction on UserService, order-payment-user integration | [view](https://github.com/shyam0880/Microservices-1/tree/step-4-payment-service) | [step 3 to step 4](https://github.com/shyam0880/Microservices-1/compare/step-3-gateway-resilience...step-4-payment-service) |
+| 5 | Migrated WebClient to RestClient in OrderService and PaymentService | [view](https://github.com/shyam0880/Microservices-1/tree/step-5-restclient-migration) | [step 4 to step 5](https://github.com/shyam0880/Microservices-1/compare/step-4-payment-service...step-5-restclient-migration) |

@@ -4,34 +4,34 @@ import com.shyam0880.OrderService.dto.PaymentRequest;
 import com.shyam0880.OrderService.dto.PaymentResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 
 @Component
 public class PaymentServiceClient {
 
-    private final WebClient webClient;
+    private final RestClient restClient;
 
-    public PaymentServiceClient(WebClient.Builder webClientBuilder,
+    public PaymentServiceClient(RestClient.Builder restClientBuilder,
                                 @Value("${payment-service.base-url}") String paymentServiceBaseUrl) {
-        this.webClient = webClientBuilder.baseUrl(paymentServiceBaseUrl).build();
+        this.restClient = restClientBuilder.baseUrl(paymentServiceBaseUrl).build();
     }
 
     public boolean processPayment(Long orderId, Long userId, BigDecimal amount) {
         try {
             PaymentRequest request = new PaymentRequest(orderId, userId, amount);
-            PaymentResponse response = webClient.post()
+            PaymentResponse response = restClient.post()
                     .uri("/api/payments")
-                    .bodyValue(request)
+                    .body(request)
                     .retrieve()
-                    .bodyToMono(PaymentResponse.class)
-                    .timeout(Duration.ofSeconds(5))
-                    .block();
+                    .body(PaymentResponse.class);
             return response != null && "SUCCESS".equals(response.getStatus());
+        } catch (ResourceAccessException e) {
+            // payment-service unreachable — treat as failed, order stays FAILED
+            return false;
         } catch (Exception e) {
-            // payment-service unreachable or slow — treat as failed, order stays FAILED
             return false;
         }
     }
